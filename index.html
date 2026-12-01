@@ -651,6 +651,9 @@ const wx = x => x*U - 8;     // x del juego -> X en 3D
 const wz = y => y*U - 6;     // y del juego -> Z en 3D (profundidad)
 const ESC = 1.2;             // tamano de los personajes
 
+// Todo el mundo 3D se arma dentro de esta funcion. Si el navegador no tiene WebGL
+// (por ejemplo, con la aceleracion grafica apagada), falla aqui y el juego usa el modo 2D.
+function iniciar3D(){
 const g3d = document.getElementById('g3d');
 const renderer = new THREE.WebGLRenderer({canvas:g3d, antialias:false});
 renderer.setPixelRatio(1);
@@ -1088,6 +1091,9 @@ function actualizar3d(){
   }, (q,s)=>{ s.position.set(wx(q.x), 0.5 + (20-q.vida)*0.02, wz(q.y)); s.material.opacity = q.vida/20; }, escena3d);
 }
 
+return ()=>{ actualizar3d(); renderer.render(escena3d, camara); };
+}   // fin de iniciar3D
+
 // ================= HUD Y TEXTOS (capa 2D encima del 3D) =================
 function dibujarHUD(){
   ctx.fillStyle='#000'; ctx.fillRect(3,3,20,20);
@@ -1137,10 +1143,9 @@ function dibujarCartel(){
 }
 
 function dibujar(){
-  actualizar3d();
-  renderer.render(escena3d, camara);
+  if (dibujar3d) dibujar3d(); else dibujar2D();
 
-  ctx.clearRect(0,0,c.width,c.height);
+  if (dibujar3d) ctx.clearRect(0,0,c.width,c.height);
   dibujarHUD();
   if (cartel) dibujarCartel();
   if (dialogo) dibujarDialogo();
@@ -1154,6 +1159,260 @@ function dibujar(){
     ctx.font='8px monospace'; ctx.fillText('Enter o toca la pantalla para reiniciar', c.width/2, c.height/2+14);
     ctx.textAlign='left';
   }
+}
+
+// ================= MODO 2D (cuando no hay WebGL) =================
+// Mismo juego, dibujado en pixel art plano sobre el canvas 2D.
+function lienzo(w, h, pintar){
+  const cv = document.createElement('canvas'); cv.width=w; cv.height=h;
+  pintar(cv.getContext('2d')); return cv;
+}
+function mancha(x,cx,cy,rx,ry,col){ x.fillStyle=col; x.beginPath(); x.ellipse(cx,cy,rx,ry,0,0,7); x.fill(); }
+
+const SPR_ARBOL = lienzo(32,32,x=>{
+  x.fillStyle='#1a1020'; x.fillRect(11,22,10,10);
+  x.fillStyle='#8a4f1a'; x.fillRect(12,22,8,9);
+  x.fillStyle='#c8792a'; x.fillRect(13,22,2,9);
+  x.fillStyle='#5a3210'; x.fillRect(18,22,2,9);
+  mancha(x,16,13,15,13,'#0c2a14'); mancha(x,16,13,14,12,'#1f6b2a'); mancha(x,14,14,12,10,'#2f8f38');
+  mancha(x,12,10,9,7,'#4cc050');   mancha(x,10,8,5,4,'#8be06a');
+  x.fillStyle='#1a5a24'; x.fillRect(6,20,20,2);
+  x.fillStyle='#6fd45a'; [[8,12],[14,8],[20,11],[11,16],[18,16]].forEach(q=>x.fillRect(q[0],q[1],3,2));
+});
+const SPR_PINO = lienzo(32,32,x=>{
+  x.fillStyle='#1a1020'; x.fillRect(13,24,6,8); x.fillStyle='#8a4f1a'; x.fillRect(14,24,4,7);
+  [[26,11,'#2f7f48'],[18,9,'#3a9a58'],[10,6,'#4cb068']].forEach(([y,r,col])=>{
+    x.fillStyle='#0c2a14'; x.beginPath(); x.moveTo(16,y-14); x.lineTo(16+r+1,y+1); x.lineTo(15-r,y+1); x.fill();
+    x.fillStyle=col;       x.beginPath(); x.moveTo(16,y-13); x.lineTo(16+r,y);     x.lineTo(16-r,y);   x.fill();
+  });
+});
+const SPR_ARBUSTO = lienzo(16,16,x=>{
+  mancha(x,8,9,8,6,'#0c2a14'); mancha(x,8,9,7,5,'#2f8f38'); mancha(x,6,7,4,3,'#6fd45a');
+  x.fillStyle='#1f6b2a'; x.fillRect(9,11,4,2);
+});
+const SPR_ROCA = lienzo(16,16,x=>{
+  x.fillStyle='#1a1020'; x.fillRect(3,4,10,1); x.fillRect(2,5,12,9); x.fillRect(3,14,10,1);
+  x.fillStyle='#8a8a92'; x.fillRect(3,5,10,9);
+  x.fillStyle='#b8b8c2'; x.fillRect(4,5,6,3); x.fillRect(4,8,3,2);
+  x.fillStyle='#5a5a66'; x.fillRect(9,10,4,4); x.fillRect(3,12,10,2);
+});
+function crearLetrero2D(texto){
+  return lienzo(40,26,x=>{
+    x.fillStyle='#1a1020'; x.fillRect(17,12,6,14); x.fillStyle='#8a4f1a'; x.fillRect(18,12,4,13);
+    x.fillStyle='#1a1020'; x.fillRect(0,0,40,14);  x.fillStyle='#c8792a'; x.fillRect(1,1,38,12);
+    x.fillStyle='#e0a050'; x.fillRect(1,1,38,1);   x.fillStyle='#8a4f1a'; x.fillRect(1,12,38,1);
+    x.font='bold 8px monospace'; x.textAlign='center'; x.textBaseline='middle';
+    x.fillStyle='#3a1f0a'; x.fillText(texto, 20, 7.5, 36);
+  });
+}
+const OSCURO = {'#3a5fd0':'#1e2f7a', '#d83a2a':'#8f1f1a', '#2f8f2f':'#1f5a1f'};
+function crearCasa2D(o){
+  return lienzo(48,40,x=>{
+    x.fillStyle='#1a1020'; x.fillRect(4,16,40,24);
+    x.fillStyle='#e8d8b0'; x.fillRect(5,17,38,22);
+    x.fillStyle='#c8b48a'; x.fillRect(5,35,38,4);
+    x.fillStyle='#8a4f1a'; x.fillRect(5,17,2,22); x.fillRect(41,17,2,22);
+    for (let j=0;j<18;j++){
+      const m = Math.max(0,14-j);
+      x.fillStyle='#1a1020'; x.fillRect(m,j,48-2*m,1);
+      if (j>0 && j<17){ x.fillStyle = (j%4===0) ? OSCURO[o.techo] : o.techo; x.fillRect(m+1,j,46-2*m,1); }
+    }
+    x.fillStyle='#1a1020'; x.fillRect(19,26,10,14);
+    x.fillStyle='#8a4f1a'; x.fillRect(20,27,8,13);
+    x.fillStyle='#f5d84a'; x.fillRect(26,33,1,1);
+    [9,33].forEach(vx=>{
+      x.fillStyle='#1a1020'; x.fillRect(vx-1,22,8,8);
+      x.fillStyle='#8fd0f0'; x.fillRect(vx,23,6,6);
+      x.fillStyle='#8a4f1a'; x.fillRect(vx+3,23,1,6); x.fillRect(vx,26,6,1);
+    });
+    if (o.cura){   // letrero con corazon del curandero
+      x.fillStyle='#1a1020'; x.fillRect(16,17,16,8); x.fillStyle='#c8792a'; x.fillRect(17,18,14,6);
+      x.fillStyle='#d83a2a'; x.fillRect(21,19,2,1); x.fillRect(25,19,2,1);
+      x.fillRect(21,20,6,1); x.fillRect(22,21,4,1); x.fillRect(23,22,2,1);
+    }
+  });
+}
+function crearPanaderia2D(){
+  return lienzo(64,48,x=>{
+    x.fillStyle='#1a1020'; x.fillRect(45,0,8,12); x.fillStyle='#a04a3a'; x.fillRect(46,1,6,11);
+    for (let j=2;j<20;j++){
+      const m = Math.max(0, 19-j);
+      x.fillStyle='#1a1020'; x.fillRect(m,j,64-2*m,1);
+      if (j>2 && j<19){ x.fillStyle = (j%3===0) ? '#8a4f1a' : '#c8792a'; x.fillRect(m+1,j,62-2*m,1); }
+    }
+    x.fillStyle='#1a1020'; x.fillRect(4,19,56,29);
+    x.fillStyle='#f0d8a8'; x.fillRect(5,20,54,27);
+    x.fillStyle='#1a1020'; x.fillRect(2,20,60,11); x.fillStyle='#5a3210'; x.fillRect(3,21,58,9);
+    x.font='bold 8px monospace'; x.textAlign='center'; x.textBaseline='middle';
+    x.fillStyle='#ffe8a0'; x.fillText('El Molinito', 32, 25.5, 56);
+    for (let i=0;i<14;i++){ x.fillStyle = i%2 ? '#ffffff' : '#d83a2a'; x.fillRect(4+i*4,31,4,4); }
+    x.fillStyle='#1a1020'; x.fillRect(26,36,12,12);
+    x.fillStyle='#8a4f1a'; x.fillRect(27,37,10,11);
+    x.fillStyle='#cfefff'; x.fillRect(29,38,6,4);
+    [8,42].forEach(vx=>{
+      x.fillStyle='#1a1020'; x.fillRect(vx-1,36,16,9);
+      x.fillStyle='#cfe6f2'; x.fillRect(vx,37,14,7);
+      x.fillStyle='#c8792a'; x.fillRect(vx+1,40,5,2); x.fillRect(vx+8,39,5,3);
+    });
+  });
+}
+const SPR_FUENTE = lienzo(32,32,x=>{
+  mancha(x,16,22,15,9,'#1a1020'); mancha(x,16,22,14,8,'#9a9aa6'); mancha(x,16,21,11,5,'#1a1020');
+  mancha(x,16,21,10,4,'#3a8fd0'); mancha(x,12,20,4,1.5,'#8fd0f0');
+  x.fillStyle='#1a1020'; x.fillRect(14,8,4,14); x.fillStyle='#b8b8c2'; x.fillRect(15,9,2,12);
+  mancha(x,16,8,7,3,'#1a1020'); mancha(x,16,8,6,2,'#9a9aa6'); mancha(x,16,7,4,1,'#8fd0f0');
+});
+const SPR_LETRERO_CAMPO = crearLetrero2D('Lagos →');
+pueblo.casas.forEach(o=>{ o.spr = o.panaderia ? crearPanaderia2D() : crearCasa2D(o); });
+pueblo.letreros.forEach(o=>{ o.spr = crearLetrero2D(o.texto); });
+
+function sombra2D(x,y,w){ ctx.fillStyle='rgba(0,30,0,.35)'; ctx.fillRect(Math.floor(x),Math.floor(y),w,2); }
+// dibuja una lista de cosas ordenadas por su "y", asi lo de abajo tapa a lo de arriba
+function dibujarOrdenado(cosas){ cosas.sort((a,b)=>a.y-b.y).forEach(o=>o.f()); }
+
+function dibujarLink2D(){
+  if (p.inv>0 && Math.floor(p.inv/4)%2) return;
+  const bob = (Math.floor(p.paso)%2===1) ? -1 : 0;
+  sombra2D(p.x-1,p.y+11,12);
+  ctx.drawImage(SPR_LINK[p.dir], Math.floor(p.x-3), Math.floor(p.y-5+bob));
+  const cargando = p.carga>=0 && p.atacando===0 && p.giro===0;
+  if (!(p.atacando>0 || p.giro>0 || cargando)) return;
+  const a = anguloEspada(), cx = p.x+p.w/2, cy = p.y+p.h/2;
+  if (p.atacando>0 || p.giro>0){   // estela del golpe
+    const inicio = p.giro>0 ? ANG_DIR[p.dir] : ANG_DIR[p.dir]-1.4;
+    ctx.strokeStyle = p.giro>0 ? 'rgba(143,216,255,.7)' : 'rgba(255,255,255,.55)';
+    ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(cx, cy, 15, inicio, Math.max(inicio+0.05, a)); ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+  ctx.save();
+  ctx.translate(cx + Math.cos(a)*6, cy + Math.sin(a)*6);
+  ctx.rotate(a + Math.PI/2);   // el dibujo de la espada apunta hacia arriba
+  ctx.drawImage(SPR_ESPADA_V, -3, -16, 6, 18);
+  const listo = (cargando && p.carga>=T_CARGA && Math.floor(Date.now()/90)%2) || p.giro>0;
+  if (listo){ ctx.globalAlpha=0.6; ctx.fillStyle='#8fd8ff'; ctx.fillRect(-2,-16,4,12); ctx.globalAlpha=1; }
+  ctx.restore();
+}
+function dibujarParticulas2D(){
+  particulas.forEach(q=>{ ctx.fillStyle=q.col; ctx.globalAlpha=q.vida/20; ctx.fillRect(q.x,q.y,2,2); });
+  ctx.globalAlpha=1;
+}
+
+function dibujarCampo2D(){
+  ctx.drawImage(fondo,0,0);
+  const cosas = [{y:70, f:()=>ctx.drawImage(SPR_LETRERO_CAMPO, 186, 44)}];
+  rocas.forEach(o=>cosas.push({y:o.y+16,f:()=>ctx.drawImage(SPR_ROCA,o.x,o.y)}));
+  arbustos.forEach(o=>cosas.push({y:o.y+16,f:()=>{ sombra2D(o.x+1,o.y+13,14); ctx.drawImage(SPR_ARBUSTO,o.x,o.y); }}));
+  arboles.forEach(o=>cosas.push({y:o.y+32,f:()=>{ sombra2D(o.x+2,o.y+30,28); ctx.drawImage(SPR_ARBOL,o.x,o.y); }}));
+  drops.forEach(d=>cosas.push({y:d.y,f:()=>
+    ctx.drawImage(d.tipo==='corazon'?SPR_CORAZON:SPR_RUPIA, d.x, d.y+Math.sin(Date.now()/150+d.x))}));
+  enemigos.forEach(en=>cosas.push({y:en.y+12,f:()=>{
+    ctx.globalAlpha = (en.golpe>0 && Math.floor(en.golpe/3)%2) ? 0.35 : 1;
+    sombra2D(en.x,en.y+12,12); ctx.drawImage(SPR_OCTO, Math.floor(en.x-2), Math.floor(en.y-3));
+    ctx.globalAlpha = 1;
+  }}));
+  balas.forEach(b=>cosas.push({y:b.y,f:()=>{
+    ctx.fillStyle='#1a1020'; ctx.fillRect(b.x-1,b.y-1,6,6);
+    ctx.fillStyle='#c8792a'; ctx.fillRect(b.x,b.y,4,4);
+    ctx.fillStyle='#ffd08a'; ctx.fillRect(b.x,b.y,2,2);
+  }}));
+  cosas.push({y:p.y+10,f:dibujarLink2D});
+  dibujarOrdenado(cosas);
+}
+
+function dibujarPueblo2D(){
+  ctx.drawImage(pueblo.fondo,0,0);
+  const t = Date.now(), cosas = [];
+  pueblo.casas.forEach(o=>cosas.push({y:o.y+o.spr.height,f:()=>{
+    sombra2D(o.x+4, o.y+o.spr.height-2, o.spr.width-8); ctx.drawImage(o.spr,o.x,o.y);
+    if (o.panaderia) for (let i=0;i<3;i++){   // humo de la chimenea
+      const k = (t/120+i*6)%18;
+      ctx.fillStyle = 'rgba(230,230,240,'+(1-k/18)+')';
+      ctx.fillRect(Math.floor(o.x+48+Math.sin(k/3+i)*2), Math.floor(o.y-1-k), 3, 3);
+    }
+  }}));
+  pueblo.letreros.forEach(o=>cosas.push({y:o.y+26,f:()=>{ sombra2D(o.x+14,o.y+25,12); ctx.drawImage(o.spr,o.x,o.y); }}));
+  const fu = pueblo.fuente;
+  cosas.push({y:fu.y+30,f:()=>{
+    ctx.drawImage(SPR_FUENTE,fu.x,fu.y);
+    ctx.fillStyle='#cfefff';
+    for (let i=0;i<4;i++){
+      const k = (t/90+i*2.5)%10, lado = i%2 ? 1 : -1;
+      ctx.fillRect(Math.floor(fu.x+16+lado*(3+k*0.6)), Math.floor(fu.y+8+k*1.2), 1, 1);
+    }
+  }});
+  pueblo.arbustos.forEach(o=>cosas.push({y:o.y+16,f:()=>{ sombra2D(o.x+1,o.y+13,14); ctx.drawImage(SPR_ARBUSTO,o.x,o.y); }}));
+  pueblo.npcs.forEach(n=>cosas.push({y:n.y+10,f:()=>{
+    sombra2D(n.x-1,n.y+11,12);
+    ctx.drawImage(n.spr, Math.floor(n.x-3), Math.floor(n.y-5+((Math.floor(n.paso)%2===1) ? -1 : 0)));
+  }}));
+  cosas.push({y:p.y+10,f:dibujarLink2D});
+  dibujarOrdenado(cosas);
+  const n = !dialogo && npcCercano();   // globito "!" sobre el aldeano con el que puedes hablar
+  if (n){
+    const bx=Math.floor(n.x+1), by=Math.floor(n.y-16+Math.sin(t/200));
+    ctx.fillStyle='#1a1020'; ctx.fillRect(bx-1,by-1,10,10);
+    ctx.fillStyle='#fff'; ctx.fillRect(bx,by,8,8);
+    ctx.fillStyle='#1a1020'; ctx.fillRect(bx+3,by+1,2,4); ctx.fillRect(bx+3,by+6,2,1);
+  }
+}
+
+function dibujarRio2D(){
+  const t = Date.now();
+  ctx.drawImage(rio.fondo,0,0);
+  // corriente del rio: rayitas claras que bajan
+  ctx.fillStyle='#bff0ff';
+  for (let i=0;i<14;i++){
+    const y = 34 + ((i*29 + t/40) % 158);
+    if (y>86 && y<112) continue;   // debajo del puente no se ve
+    ctx.fillRect(123 + (i*7)%26, Math.floor(y), 1, 3);
+  }
+  // montanas: bloques de roca con pasto arriba
+  rio.muros.forEach(m=>{
+    ctx.fillStyle='#8a6a52'; ctx.fillRect(m.x,m.y,m.w,m.h);
+    ctx.fillStyle='#6a4e3a';
+    for (let yy=m.y+6; yy<m.y+m.h-3; yy+=7) ctx.fillRect(m.x, yy, m.w, 1);
+    for (let xx=m.x+5; xx<m.x+m.w; xx+=13) ctx.fillRect(xx, m.y+2, 1, m.h-4);
+    ctx.fillStyle='#4e3a2a'; ctx.fillRect(m.x, m.y+m.h-3, m.w, 3);
+    ctx.fillStyle='#5aad45'; ctx.fillRect(m.x, m.y, m.w, 2);
+  });
+  // cascada cayendo por la montana
+  ctx.fillStyle='#5ad0f5'; ctx.fillRect(120,0,32,36);
+  ctx.fillStyle='#e6fbff';
+  for (let i=0;i<10;i++) ctx.fillRect(122 + (i*11)%28, Math.floor((i*13 + t/25) % 36), 1, 4);
+  for (let i=0;i<9;i++){ const k = Math.sin(t/180+i*1.7); ctx.fillStyle='#fff'; ctx.fillRect(121+i*3.5, 35+k, 3, 2); }
+  // entrada de la cueva
+  const cv = rio.cueva;
+  ctx.fillStyle='#4e3a2a'; ctx.beginPath(); ctx.ellipse(cv.x+cv.w/2, cv.y+cv.h, cv.w/2+3, cv.h+3, 0, Math.PI, 0); ctx.fill();
+  ctx.fillStyle='#0a0608'; ctx.beginPath(); ctx.ellipse(cv.x+cv.w/2, cv.y+cv.h, cv.w/2, cv.h, 0, Math.PI, 0); ctx.fill();
+  // puente de madera
+  for (let i=0;i<10;i++){ ctx.fillStyle = i%2 ? '#a0642a' : '#8a5422'; ctx.fillRect(114+i*5, 88, 5, 22); }
+  ctx.fillStyle='#5a3210'; ctx.fillRect(113,86,52,3); ctx.fillRect(113,109,52,3);
+
+  const cosas = [];
+  rio.arboles.forEach(o=>cosas.push({y:o.y+32,f:()=>{ sombra2D(o.x+2,o.y+30,28); ctx.drawImage(SPR_ARBOL,o.x,o.y); }}));
+  rio.pinos.forEach(o=>cosas.push({y:o.y+32,f:()=>{ sombra2D(o.x+6,o.y+30,20); ctx.drawImage(SPR_PINO,o.x,o.y); }}));
+  const r = rio.roca;
+  cosas.push({y:r.y+r.h,f:()=>ctx.drawImage(SPR_ROCA, r.x-1, r.y-4, 28, 24)});
+  rio.arbustos.forEach(o=>cosas.push({y:o.y+16,f:()=>{ sombra2D(o.x+1,o.y+13,14); ctx.drawImage(SPR_ARBUSTO,o.x,o.y); }}));
+  cosas.push({y:p.y+10,f:dibujarLink2D});
+  dibujarOrdenado(cosas);
+}
+
+function dibujar2D(){
+  if (escena==='pueblo') dibujarPueblo2D();
+  else if (escena==='rio') dibujarRio2D();
+  else dibujarCampo2D();
+  dibujarParticulas2D();
+}
+
+// ================= ARRANQUE: 3D si se puede, si no 2D =================
+let dibujar3d = null;
+try {
+  if (typeof THREE === 'undefined') throw new Error('no se pudo descargar Three.js');
+  dibujar3d = iniciar3D();
+} catch (e){
+  console.warn('Sin 3D (WebGL), el juego usa el modo 2D:', e.message);
+  document.getElementById('g3d').style.display = 'none';
 }
 
 function loop(){ actualizar(); dibujar(); requestAnimationFrame(loop); }
